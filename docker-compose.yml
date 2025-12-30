@@ -1,0 +1,85 @@
+version: '3'
+services:
+  oj-redis:
+    image: redis:4.0-alpine
+    container_name: oj-redis
+    restart: always
+    volumes:
+      - ./data/redis:/data
+
+  oj-postgres:
+    image: postgres:13-alpine
+    container_name: oj-postgres
+    restart: always
+    environment:
+      - POSTGRES_DB=onlinejudge
+      - POSTGRES_USER=onlinejudge
+      - POSTGRES_PASSWORD=onlinejudge
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+
+  oj-backend:
+    build:
+      context: ./OnlineJudge
+      dockerfile: Dockerfile
+    container_name: oj-backend
+    restart: always
+    depends_on:
+      - oj-redis
+      - oj-postgres
+    volumes:
+      - ./OnlineJudge:/app
+    environment:
+      - OJ_ENV=dev
+      - POSTGRES_HOST=oj-postgres
+      - POSTGRES_PORT=5432
+      - POSTGRES_DB=onlinejudge
+      - POSTGRES_USER=onlinejudge
+      - POSTGRES_PASSWORD=onlinejudge
+      - REDIS_HOST=oj-redis
+      - REDIS_PORT=6379
+      - JUDGE_SERVER_TOKEN=dev_token
+    ports:
+      - "8001:8000"
+    command: sh -c "dos2unix /app/deploy/dev_entrypoint.sh && sh /app/deploy/dev_entrypoint.sh"
+
+  judge-server:
+    image: registry.cn-hangzhou.aliyuncs.com/onlinejudge/judge_server
+    container_name: judge-server
+    restart: always
+    privileged: true
+    depends_on:
+      - oj-backend
+    volumes:
+      - ./OnlineJudge/data/test_case:/test_case:ro
+      - ./data/judge_run:/judger/run
+      - ./data/judge_log:/log
+    environment:
+      - SERVICE_URL=http://judge-server:8080
+      - BACKEND_URL=http://oj-backend:8000/api/judge_server_heartbeat
+      - TOKEN=dev_token
+    ports:
+      - "12358:8080"
+
+  oj-frontend:
+    image: node:12
+    container_name: oj-frontend
+    restart: always
+    working_dir: /app
+    volumes:
+      - ./OnlineJudgeFE:/app
+      - /app/node_modules
+    environment:
+      - TARGET=http://oj-backend:8000
+    command: >
+      sh -c "
+      if ! grep -q '0.0.0.0' config/index.js; then
+        sed -i \"s/port: process.env.PORT || 8080,/host: '0.0.0.0', port: process.env.PORT || 8080,/g\" config/index.js
+      fi &&
+      npm install &&
+      npm run build:dll &&
+      npm run dev"
+    ports:
+      - "8082:8080"
+    depends_on:
+      - oj-backend

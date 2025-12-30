@@ -1,0 +1,13 @@
+data/
+node_modules/
+dist/
+__pycache__/
+*.pyc
+*.log
+.git_backup
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+coverage/
